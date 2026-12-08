@@ -12,6 +12,10 @@ export type PdlFile = {
   mimeType: string
   size: number
   position: number
+  // A PdlCategory key (lib/categories.ts). Typed as string because a row may
+  // carry a key a later build added; categoryLabel() reads anything unknown as
+  // General.
+  category: string
 }
 
 // What the public tab is handed. Crosses the RSC boundary, so it is plain JSON.
@@ -29,5 +33,8 @@ export type PdlPublicFile = {
   // Human size, formatted server-side so the tab renders it identically
   // wherever it is read from.
   size: string
+  // "Instructions", "Warranty" - or empty for a General file, which is not
+  // worth a word on the tile.
+  category: string
   href: string
 }

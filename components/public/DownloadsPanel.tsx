@@ -35,6 +35,7 @@ function DownloadItem({ file }: { file: PdlPublicFile }) {
       <span className="pdl-text">
         <b>{file.name}</b>
         <small>
+          {file.category ? `${file.category} · ` : ''}
           {file.kind} · {file.size}
         </small>
       </span>

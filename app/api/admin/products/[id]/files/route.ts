@@ -5,6 +5,7 @@ import { saveMediaRecord, uploadMedia, validateNonImageUpload } from '@/lib/medi
 import { requireShopUser } from '@/modules/shop/lib/access'
 import { createFile, getFilesForProduct, reorderFiles } from '@/modules/product-downloads-for-shop/lib/db/files'
 import { resolveDownloadsFolderId } from '@/modules/product-downloads-for-shop/lib/media-folder'
+import { guessCategory, isPdlCategory } from '@/modules/product-downloads-for-shop/lib/categories'
 import {
   PDL_MAX_UPLOAD_BYTES,
   PDL_MAX_UPLOAD_MB,
@@ -49,6 +50,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const form = await request.formData().catch(() => null)
   const file = form?.get('file')
   const rawName = form?.get('name')
+  const rawCategory = form?.get('category')
   if (!(file instanceof File)) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
 
   // The extension decides the type, not the browser's guess at it - a .zip
@@ -76,6 +78,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // Unnamed uploads take the filename as their name, so an admin who is in a
   // hurry gets something readable rather than a blank row. They can rename it.
   const name = (typeof rawName === 'string' ? rawName.trim() : '') || file.name
+  // A category the browser did not send (or sent wrong) is guessed from the
+  // filename, the same guess the editor would have made. See lib/categories.ts.
+  const category = isPdlCategory(rawCategory) ? rawCategory : guessCategory(file.name)
 
   try {
     const folderId = await resolveDownloadsFolderId(id)
@@ -109,6 +114,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       mediaId: record?.id ?? null,
       mimeType,
       size: result.sizeBytes,
+      category,
     })
     return NextResponse.json(created, { status: 201 })
   } catch (error) {

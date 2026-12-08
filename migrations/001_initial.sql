@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS "pdl_files" (
     "mime_type" TEXT NOT NULL,
     "size" INTEGER NOT NULL DEFAULT 0,
     "position" INTEGER NOT NULL DEFAULT 0,
+    -- What kind of document this is - see lib/categories.ts and 002. Repeated
+    -- here so a fresh install has it from the start.
+    "category" TEXT NOT NULL DEFAULT 'general',
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "pdl_files_pkey" PRIMARY KEY ("id"),
@@ -60,3 +63,4 @@ CREATE TABLE IF NOT EXISTS "pdl_files" (
 );
 
 CREATE INDEX IF NOT EXISTS "pdl_files_product_id_idx" ON "pdl_files" ("product_id");
+CREATE INDEX IF NOT EXISTS "pdl_files_product_category_idx" ON "pdl_files" ("product_id", "category");

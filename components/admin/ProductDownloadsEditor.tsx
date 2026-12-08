@@ -19,6 +19,7 @@ import {
   kindLabel,
 } from '@/modules/product-downloads-for-shop/lib/file-kinds'
 import { uploadDownload } from '@/modules/product-downloads-for-shop/lib/upload-file-client'
+import { PDL_CATEGORIES, guessCategory } from '@/modules/product-downloads-for-shop/lib/categories'
 import type { PdlFile } from '@/modules/product-downloads-for-shop/lib/types'
 
 const css = `
@@ -32,6 +33,9 @@ const css = `
 .pdl-ed-name{flex:1;min-width:8rem;padding:.375rem .625rem;border:1px solid var(--color-border);border-radius:6px;
   background:var(--color-bg);color:var(--color-text);font-size:.875rem;font-family:inherit}
 .pdl-ed-name:focus{outline:2px solid var(--color-primary);outline-offset:-1px}
+.pdl-ed-cat{flex-shrink:0;padding:.375rem .5rem;border:1px solid var(--color-border);border-radius:6px;
+  background:var(--color-bg);color:var(--color-text);font-size:.8125rem;font-family:inherit}
+.pdl-ed-cat:focus{outline:2px solid var(--color-primary);outline-offset:-1px}
 .pdl-ed-meta{font-size:.75rem;color:var(--color-text-secondary);white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;max-width:16rem}
 .pdl-ed-moves{display:flex;gap:.25rem;flex-shrink:0}
@@ -96,7 +100,9 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
         // Named after the file to begin with, which is at least something to read
         // in the list. Renaming it is the next thing the admin does, and the
         // whole point of the tab.
-        await uploadDownload(file, { productId, name: file.name })
+        // The category starts as a guess from the filename - "assembly
+        // instructions.pdf" lands as Instructions - and the row's menu fixes it.
+        await uploadDownload(file, { productId, name: file.name, category: guessCategory(file.name) })
       } catch (err) {
         setError(err instanceof Error ? err.message : 'That file could not be uploaded.')
         break
@@ -130,6 +136,23 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
     }
     savedNames.current.set(id, trimmed)
     setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, name: trimmed } : f)))
+  }
+
+  async function recategorise(id: string, category: string) {
+    const previous = files.find((f) => f.id === id)?.category ?? 'general'
+    if (category === previous) return
+    // Shown at once, put back if the server says no - same as a move.
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, category } : f)))
+    setError(null)
+    const res = await fetch(`/api/m/product-downloads-for-shop/admin/files/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ category }),
+    })
+    if (!res.ok) {
+      setError((await res.json().catch(() => ({}))).error ?? 'Could not change that category')
+      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, category: previous } : f)))
+    }
   }
 
   async function remove(id: string) {
@@ -181,6 +204,10 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
           leaving it as whatever the supplier called it. PDFs, Office documents, text files, drawings, images and ZIPs,
           up to {PDL_MAX_UPLOAD_MB} MB each.
         </p>
+        <p className="pdl-ed-help">
+          Files marked <strong>Instructions</strong> are also attached to the customer&rsquo;s &ldquo;Order
+          completed&rdquo; email, so nobody has to come back to the website to work out which bit goes where.
+        </p>
 
         <div className="pdl-ed-head">
           <input
@@ -228,6 +255,16 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
                   onBlur={(e) => void rename(file.id, e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                 />
+                <select
+                  className="pdl-ed-cat"
+                  value={file.category}
+                  aria-label={`Category for ${file.name}`}
+                  onChange={(e) => void recategorise(file.id, e.target.value)}
+                >
+                  {PDL_CATEGORIES.map((c) => (
+                    <option key={c.key} value={c.key}>{c.label}</option>
+                  ))}
+                </select>
                 <span className="pdl-ed-meta" title={file.filename}>
                   {file.filename} · {formatSize(file.size)}
                 </span>

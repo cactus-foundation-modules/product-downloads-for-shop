@@ -1,6 +1,7 @@
 import { DownloadsPanel } from '@/modules/product-downloads-for-shop/components/public/DownloadsPanel'
 import { getFilesForProduct } from '@/modules/product-downloads-for-shop/lib/db/files'
 import { formatSize, kindLabel } from '@/modules/product-downloads-for-shop/lib/file-kinds'
+import { PDL_DEFAULT_CATEGORY, categoryLabel } from '@/modules/product-downloads-for-shop/lib/categories'
 import type { PdlTabPayload } from '@/modules/product-downloads-for-shop/lib/types'
 import type { ShopDetailTabProvider } from '@/modules/shop/lib/detail-tabs'
 
@@ -40,6 +41,7 @@ export const productDownloadsTabProvider: ShopDetailTabProvider = {
         name: file.name,
         kind: kindLabel(file.filename),
         size: formatSize(file.size),
+        category: file.category === PDL_DEFAULT_CATEGORY ? '' : categoryLabel(file.category),
         href: `/api/m/product-downloads-for-shop/public/files/${file.id}`,
       })),
     }

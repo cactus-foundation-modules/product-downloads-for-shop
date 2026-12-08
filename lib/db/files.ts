@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db/prisma'
+import type { PdlCategory } from '@/modules/product-downloads-for-shop/lib/categories'
 import type { PdlFile } from '@/modules/product-downloads-for-shop/lib/types'
 
 // Queries for pdl_files. Raw SQL throughout: module tables are created by this
@@ -13,6 +14,7 @@ type FileRow = {
   mimeType: string
   size: number
   position: number
+  category: string
 }
 
 // The storage columns, needed only by the download and delete paths. Kept off
@@ -28,7 +30,7 @@ export type PdlStoredFile = FileRow & {
 export async function getFilesForProduct(productId: string): Promise<PdlFile[]> {
   return prisma.$queryRaw<PdlFile[]>`
     SELECT "id", "product_id" AS "productId", "name", "filename",
-           "mime_type" AS "mimeType", "size", "position"
+           "mime_type" AS "mimeType", "size", "position", "category"
     FROM "pdl_files"
     WHERE "product_id" = ${productId}
     ORDER BY "position", "created_at"
@@ -39,7 +41,7 @@ export async function getFilesForProduct(productId: string): Promise<PdlFile[]> 
 export async function getStoredFileById(id: string): Promise<PdlStoredFile | null> {
   const rows = await prisma.$queryRaw<PdlStoredFile[]>`
     SELECT "id", "product_id" AS "productId", "name", "filename",
-           "mime_type" AS "mimeType", "size", "position", "url",
+           "mime_type" AS "mimeType", "size", "position", "category", "url",
            "media_provider" AS "mediaProvider", "media_key" AS "mediaKey", "media_id" AS "mediaId"
     FROM "pdl_files"
     WHERE "id" = ${id}
@@ -57,32 +59,61 @@ export async function createFile(input: {
   mediaId: string | null
   mimeType: string
   size: number
+  category: PdlCategory
 }): Promise<PdlFile> {
   // Position appends within the product, so a second manual lands after the
   // first rather than fighting it for the top of the list.
   const rows = await prisma.$queryRaw<PdlFile[]>`
-    INSERT INTO "pdl_files" ("product_id", "name", "filename", "url", "media_provider", "media_key", "media_id", "mime_type", "size", "position")
+    INSERT INTO "pdl_files" ("product_id", "name", "filename", "url", "media_provider", "media_key", "media_id", "mime_type", "size", "category", "position")
     VALUES (
       ${input.productId}, ${input.name}, ${input.filename}, ${input.url},
-      ${input.mediaProvider}, ${input.mediaKey}, ${input.mediaId}, ${input.mimeType}, ${input.size},
+      ${input.mediaProvider}, ${input.mediaKey}, ${input.mediaId}, ${input.mimeType}, ${input.size}, ${input.category},
       COALESCE((SELECT MAX("position") + 1 FROM "pdl_files" WHERE "product_id" = ${input.productId}), 0)
     )
     RETURNING "id", "product_id" AS "productId", "name", "filename",
-              "mime_type" AS "mimeType", "size", "position"
+              "mime_type" AS "mimeType", "size", "position", "category"
   `
   const row = rows[0]
   if (!row) throw new Error('Failed to create download row')
   return row
 }
 
-/** Rename a download. The only thing about a stored file that can be edited. */
-export async function renameFile(id: string, name: string): Promise<PdlFile | null> {
+/**
+ * Change what a download is called and/or what kind of document it is - the
+ * only two things about a stored file that can be edited. Either may be left
+ * out; whatever is given is written in one statement.
+ */
+export async function updateFile(
+  id: string,
+  changes: { name?: string; category?: PdlCategory },
+): Promise<PdlFile | null> {
   const rows = await prisma.$queryRaw<PdlFile[]>`
-    UPDATE "pdl_files" SET "name" = ${name} WHERE "id" = ${id}
+    UPDATE "pdl_files"
+    SET "name" = COALESCE(${changes.name ?? null}, "name"),
+        "category" = COALESCE(${changes.category ?? null}, "category")
+    WHERE "id" = ${id}
     RETURNING "id", "product_id" AS "productId", "name", "filename",
-              "mime_type" AS "mimeType", "size", "position"
+              "mime_type" AS "mimeType", "size", "position", "category"
   `
   return rows[0] ?? null
+}
+
+/**
+ * The given category's files across a set of products, each product's in the
+ * order its owner arranged them. One query for the whole order rather than one
+ * per line, because the order-completed email asks this for every product in a
+ * basket. Carries the storage columns: the caller reads the bytes.
+ */
+export async function getStoredFilesForProducts(productIds: string[], category: PdlCategory): Promise<PdlStoredFile[]> {
+  if (productIds.length === 0) return []
+  return prisma.$queryRaw<PdlStoredFile[]>`
+    SELECT "id", "product_id" AS "productId", "name", "filename",
+           "mime_type" AS "mimeType", "size", "position", "category", "url",
+           "media_provider" AS "mediaProvider", "media_key" AS "mediaKey", "media_id" AS "mediaId"
+    FROM "pdl_files"
+    WHERE "product_id" = ANY(${productIds}::text[]) AND "category" = ${category}
+    ORDER BY "product_id", "position", "created_at"
+  `
 }
 
 export async function deleteFile(id: string): Promise<void> {

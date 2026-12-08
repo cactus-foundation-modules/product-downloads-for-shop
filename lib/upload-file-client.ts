@@ -23,7 +23,7 @@ async function reasonFrom(res: Response, fallback: string): Promise<string> {
 
 export async function uploadDownload(
   file: File,
-  { productId, name }: { productId: string; name: string },
+  { productId, name, category }: { productId: string; name: string; category: string },
 ): Promise<PdlFile> {
   const reason = preflightFileError(file)
   if (reason) throw new Error(reason)
@@ -31,6 +31,7 @@ export async function uploadDownload(
   const body = new FormData()
   body.append('file', file)
   body.append('name', name)
+  body.append('category', category)
 
   const res = await fetch(`/api/m/product-downloads-for-shop/admin/products/${productId}/files`, {
     method: 'POST',

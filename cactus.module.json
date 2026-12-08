@@ -1,13 +1,13 @@
 {
   "name": "product-downloads-for-shop",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "tablePrefix": "pdl_",
-  "description": "Downloadable files for shop products: attach manuals, spec sheets, care instructions or drawings to a product, name each one in plain English, and they appear as a Downloads tab on the product page.",
+  "description": "Downloadable files for shop products: attach manuals, spec sheets, care instructions or drawings to a product, name and sort each one into a category, and they appear as a Downloads tab on the product page. Files marked Instructions also travel with the customer's order-completed email.",
   "requiresCoreVersion": "0.5.1772",
   "requiresModules": [
     {
       "name": "shop",
-      "minVersion": "0.1.50"
+      "minVersion": "0.1.573"
     }
   ],
   "permissions": [],
@@ -28,6 +28,12 @@
       "id": "product-downloads",
       "import": "./lib/detail-tab-provider",
       "component": "productDownloadsTabProvider"
+    },
+    {
+      "point": "shop.order-email-attachments",
+      "id": "product-downloads-instructions",
+      "import": "./lib/order-email-attachments",
+      "component": "productDownloadsOrderEmailAttachments"
     },
     {
       "point": "core.media-usage-providers",

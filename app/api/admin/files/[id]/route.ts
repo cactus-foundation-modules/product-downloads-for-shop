@@ -2,27 +2,46 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { deleteMedia } from '@/lib/media/upload'
 import { requireShopUser } from '@/modules/shop/lib/access'
-import { deleteFile, getStoredFileById, renameFile } from '@/modules/product-downloads-for-shop/lib/db/files'
+import { deleteFile, getStoredFileById, updateFile } from '@/modules/product-downloads-for-shop/lib/db/files'
 import { withFreshStorage } from '@/modules/product-downloads-for-shop/lib/db/heal'
+import { isPdlCategory, type PdlCategory } from '@/modules/product-downloads-for-shop/lib/categories'
 import type { MediaProviderType } from '@prisma/client'
 
-// Renaming and removing one download.
+// Renaming, recategorising and removing one download.
 
-/** Rename a download. The name is what the shopper reads and saves it as. */
+/**
+ * Rename a download and/or change its category. The name is what the shopper
+ * reads and saves it as; the category decides, among other things, whether it
+ * travels with the order-completed email. Send either or both.
+ */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireShopUser('shop.products')
   if (gate.error) return gate.error
 
   const { id } = await params
   const body = await request.json().catch(() => null)
-  const name = typeof body?.name === 'string' ? body.name.trim() : ''
-  if (!name) return NextResponse.json({ error: 'Give the file a name.' }, { status: 400 })
-  // Long enough for any honest description, short enough not to be a paragraph
-  // in a tile. Enforced here rather than only in the browser, which is where the
-  // check that counts always goes.
-  if (name.length > 120) return NextResponse.json({ error: 'That name is too long (120 characters at most).' }, { status: 400 })
+  const changes: { name?: string; category?: PdlCategory } = {}
 
-  const updated = await renameFile(id, name)
+  if (body?.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) return NextResponse.json({ error: 'Give the file a name.' }, { status: 400 })
+    // Long enough for any honest description, short enough not to be a paragraph
+    // in a tile. Enforced here rather than only in the browser, which is where the
+    // check that counts always goes.
+    if (name.length > 120) return NextResponse.json({ error: 'That name is too long (120 characters at most).' }, { status: 400 })
+    changes.name = name
+  }
+
+  if (body?.category !== undefined) {
+    if (!isPdlCategory(body.category)) return NextResponse.json({ error: 'That is not a category this knows.' }, { status: 400 })
+    changes.category = body.category
+  }
+
+  if (changes.name === undefined && changes.category === undefined) {
+    return NextResponse.json({ error: 'Nothing to change.' }, { status: 400 })
+  }
+
+  const updated = await updateFile(id, changes)
   if (!updated) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json(updated)
 }
