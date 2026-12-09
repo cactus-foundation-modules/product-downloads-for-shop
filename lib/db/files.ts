@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db/prisma'
 import type { PdlCategory } from '@/modules/product-downloads-for-shop/lib/categories'
-import type { PdlFile } from '@/modules/product-downloads-for-shop/lib/types'
+import type { PdlFile, PdlVariationChoice } from '@/modules/product-downloads-for-shop/lib/types'
 
 // Queries for pdl_files. Raw SQL throughout: module tables are created by this
 // module's own migrations and have no Prisma model, which is how every module
@@ -15,6 +15,7 @@ type FileRow = {
   size: number
   position: number
   category: string
+  variantProductIds: string[]
 }
 
 // The storage columns, needed only by the download and delete paths. Kept off
@@ -30,7 +31,7 @@ export type PdlStoredFile = FileRow & {
 export async function getFilesForProduct(productId: string): Promise<PdlFile[]> {
   return prisma.$queryRaw<PdlFile[]>`
     SELECT "id", "product_id" AS "productId", "name", "filename",
-           "mime_type" AS "mimeType", "size", "position", "category"
+           "mime_type" AS "mimeType", "size", "position", "category", "variant_product_ids" AS "variantProductIds"
     FROM "pdl_files"
     WHERE "product_id" = ${productId}
     ORDER BY "position", "created_at"
@@ -41,7 +42,7 @@ export async function getFilesForProduct(productId: string): Promise<PdlFile[]> 
 export async function getStoredFileById(id: string): Promise<PdlStoredFile | null> {
   const rows = await prisma.$queryRaw<PdlStoredFile[]>`
     SELECT "id", "product_id" AS "productId", "name", "filename",
-           "mime_type" AS "mimeType", "size", "position", "category", "url",
+           "mime_type" AS "mimeType", "size", "position", "category", "variant_product_ids" AS "variantProductIds", "url",
            "media_provider" AS "mediaProvider", "media_key" AS "mediaKey", "media_id" AS "mediaId"
     FROM "pdl_files"
     WHERE "id" = ${id}
@@ -71,7 +72,7 @@ export async function createFile(input: {
       COALESCE((SELECT MAX("position") + 1 FROM "pdl_files" WHERE "product_id" = ${input.productId}), 0)
     )
     RETURNING "id", "product_id" AS "productId", "name", "filename",
-              "mime_type" AS "mimeType", "size", "position", "category"
+              "mime_type" AS "mimeType", "size", "position", "category", "variant_product_ids" AS "variantProductIds"
   `
   const row = rows[0]
   if (!row) throw new Error('Failed to create download row')
@@ -79,21 +80,23 @@ export async function createFile(input: {
 }
 
 /**
- * Change what a download is called and/or what kind of document it is - the
- * only two things about a stored file that can be edited. Either may be left
- * out; whatever is given is written in one statement.
+ * Change what a download is called, what kind of document it is, and which of
+ * the listing's variations it is for - the only things about a stored file that
+ * can be edited. Any may be left out; whatever is given is written in one
+ * statement.
  */
 export async function updateFile(
   id: string,
-  changes: { name?: string; category?: PdlCategory },
+  changes: { name?: string; category?: PdlCategory; variantProductIds?: string[] },
 ): Promise<PdlFile | null> {
   const rows = await prisma.$queryRaw<PdlFile[]>`
     UPDATE "pdl_files"
     SET "name" = COALESCE(${changes.name ?? null}, "name"),
-        "category" = COALESCE(${changes.category ?? null}, "category")
+        "category" = COALESCE(${changes.category ?? null}, "category"),
+        "variant_product_ids" = COALESCE(${changes.variantProductIds ?? null}::text[], "variant_product_ids")
     WHERE "id" = ${id}
     RETURNING "id", "product_id" AS "productId", "name", "filename",
-              "mime_type" AS "mimeType", "size", "position", "category"
+              "mime_type" AS "mimeType", "size", "position", "category", "variant_product_ids" AS "variantProductIds"
   `
   return rows[0] ?? null
 }
@@ -108,7 +111,7 @@ export async function getStoredFilesForProducts(productIds: string[], category: 
   if (productIds.length === 0) return []
   return prisma.$queryRaw<PdlStoredFile[]>`
     SELECT "id", "product_id" AS "productId", "name", "filename",
-           "mime_type" AS "mimeType", "size", "position", "category", "url",
+           "mime_type" AS "mimeType", "size", "position", "category", "variant_product_ids" AS "variantProductIds", "url",
            "media_provider" AS "mediaProvider", "media_key" AS "mediaKey", "media_id" AS "mediaId"
     FROM "pdl_files"
     WHERE "product_id" = ANY(${productIds}::text[]) AND "category" = ${category}
@@ -135,4 +138,38 @@ export async function reorderFiles(productId: string, ids: string[]): Promise<vo
       prisma.$executeRaw`UPDATE "pdl_files" SET "position" = ${index} WHERE "id" = ${id} AND "product_id" = ${productId}`,
     ),
   )
+}
+
+/**
+ * A listing's variations, each by its own product id with its option values
+ * in words - what the editor offers when an owner says which variations a file
+ * is for.
+ *
+ * Read straight off the variations module's tables, which this module does not
+ * depend on: a shop without that module, or a product with no variations, gets
+ * an empty list and the editor shows no variation control at all. Only "the
+ * table is not there" is swallowed; anything else is a real fault and throws.
+ */
+export async function getVariationChoices(productId: string): Promise<PdlVariationChoice[]> {
+  try {
+    return await prisma.$queryRaw<PdlVariationChoice[]>`
+      SELECT v."child_product_id" AS "id",
+             COALESCE(
+               NULLIF(string_agg(ov."label", ', ' ORDER BY o."position", ov."position"), ''),
+               MAX(p."name"),
+               v."child_product_id"
+             ) AS "label"
+      FROM "svr_variants" v
+      LEFT JOIN "svr_variant_values" vv ON vv."variant_id" = v."id"
+      LEFT JOIN "svr_option_values" ov ON ov."id" = vv."option_value_id"
+      LEFT JOIN "svr_options" o ON o."id" = ov."option_id"
+      LEFT JOIN "shp_products" p ON p."id" = v."child_product_id"
+      WHERE v."product_id" = ${productId}
+      GROUP BY v."child_product_id"
+      ORDER BY "label"
+    `
+  } catch (err) {
+    if (/relation "[^"]+" does not exist/.test(String((err as { meta?: { message?: string } })?.meta?.message ?? err))) return []
+    throw err
+  }
 }

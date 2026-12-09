@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS "pdl_files" (
     -- What kind of document this is - see lib/categories.ts and 002. Repeated
     -- here so a fresh install has it from the start.
     "category" TEXT NOT NULL DEFAULT 'general',
+    -- The listing's variations this file is for, by their own product ids;
+    -- empty is the whole listing. See 003.
+    "variant_product_ids" TEXT[] NOT NULL DEFAULT '{}',
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "pdl_files_pkey" PRIMARY KEY ("id"),

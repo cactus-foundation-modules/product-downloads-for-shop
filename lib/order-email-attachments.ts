@@ -13,12 +13,14 @@ import type {
 
 // This module's answer to shop's `shop.order-email-attachments` point: every
 // download marked Instructions on a product the customer bought rides along
-// with their "Order completed" email.
+// with the emails that land when the goods do - "Order completed", "Order
+// delivered", and "Part of an order delivered". On that last one shop asks
+// only about the products in the parcel that arrived, so a customer gets the
+// instructions for what is on their floor, not for the wardrobe still on a van.
 //
-// The completion email is the one a customer files rather than skims - shop
-// already puts the invoice on it for the same reason - and it lands when the
-// goods do, which is exactly when somebody is kneeling on the floor wondering
-// which bolt is "C".
+// Those are the moments somebody is kneeling on the floor wondering which bolt
+// is "C", and the completion email is the one a customer files rather than
+// skims - shop already puts the invoice on it for the same reason.
 //
 // Fills three merge values the owner can word their email around: hasInstructions
 // and its opposite number hasNoInstructions (the template engine has no "else"),
@@ -35,12 +37,31 @@ import type {
  */
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024
 
+/**
+ * The emails the instructions travel with. Compared as strings rather than
+ * against shop's trigger type, so this module still builds beside a shop too
+ * old to have the delivered emails - that shop simply never asks about them.
+ */
+const ATTACH_ON: ReadonlySet<string> = new Set(['STATUS_COMPLETED', 'ORDER_DELIVERED', 'PARTIAL_DELIVERED'])
+
+/** A file for the whole listing (no variations named), or for at least one
+ *  variation the customer bought. Exported for the test. */
+export function appliesToOrder(variantProductIds: readonly string[] | null | undefined, bought: ReadonlySet<string>): boolean {
+  if (!variantProductIds || variantProductIds.length === 0) return true
+  return variantProductIds.some((id) => bought.has(id))
+}
+
 export async function productDownloadsOrderEmailAttachments(
   request: OrderEmailAttachmentsRequest,
 ): Promise<OrderEmailAttachmentsContribution | null> {
-  if (request.trigger !== 'STATUS_COMPLETED') return null
+  if (!ATTACH_ON.has(request.trigger)) return null
 
-  const files = await getStoredFilesForProducts(request.productIds, PDL_INSTRUCTIONS_CATEGORY)
+  // A file meant for some of a listing's variations goes only when one of
+  // those was bought. The request carries each bought variation's own id as
+  // well as its listing's, so "was it bought" is a plain lookup.
+  const bought = new Set(request.productIds)
+  const files = (await getStoredFilesForProducts(request.productIds, PDL_INSTRUCTIONS_CATEGORY))
+    .filter((f) => appliesToOrder(f.variantProductIds, bought))
   if (files.length === 0) return null
 
   const attachments: EmailAttachment[] = []

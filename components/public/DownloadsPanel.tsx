@@ -38,6 +38,7 @@ function DownloadItem({ file }: { file: PdlPublicFile }) {
           {file.category ? `${file.category} · ` : ''}
           {file.kind} · {file.size}
         </small>
+        {file.forVariations ? <small>For {file.forVariations}</small> : null}
       </span>
       {/* Not a <button>: it is a link to a file, so it should behave like one -
           middle-click, right-click, copy link address, the lot. */}

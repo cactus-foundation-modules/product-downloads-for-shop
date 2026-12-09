@@ -16,6 +16,16 @@ export type PdlFile = {
   // carry a key a later build added; categoryLabel() reads anything unknown as
   // General.
   category: string
+  // The listing's variations this file is for, by their own product ids.
+  // Empty is the whole listing (migration 003).
+  variantProductIds: string[]
+}
+
+/** One of a listing's variations, as the editor offers it: its own product id
+ *  and its option values in words ("Oak, 1600mm"). */
+export type PdlVariationChoice = {
+  id: string
+  label: string
 }
 
 // What the public tab is handed. Crosses the RSC boundary, so it is plain JSON.
@@ -36,5 +46,8 @@ export type PdlPublicFile = {
   // "Instructions", "Warranty" - or empty for a General file, which is not
   // worth a word on the tile.
   category: string
+  // "Oak, 1600mm" for a file meant for some variations only; empty for one
+  // that is for the whole listing.
+  forVariations: string
   href: string
 }

@@ -3,7 +3,7 @@ import { getActiveMediaProvider, isMediaProviderConfigured } from '@/lib/config/
 import { resolveFolderPath } from '@/lib/media/organise'
 import { saveMediaRecord, uploadMedia, validateNonImageUpload } from '@/lib/media/upload'
 import { requireShopUser } from '@/modules/shop/lib/access'
-import { createFile, getFilesForProduct, reorderFiles } from '@/modules/product-downloads-for-shop/lib/db/files'
+import { createFile, getFilesForProduct, getVariationChoices, reorderFiles } from '@/modules/product-downloads-for-shop/lib/db/files'
 import { resolveDownloadsFolderId } from '@/modules/product-downloads-for-shop/lib/media-folder'
 import { guessCategory, isPdlCategory } from '@/modules/product-downloads-for-shop/lib/categories'
 import {
@@ -30,7 +30,11 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   if (gate.error) return gate.error
 
   const { id } = await params
-  return NextResponse.json({ files: await getFilesForProduct(id) })
+  // The listing's variations come along so the editor can offer "which of
+  // them is this file for". Empty on a product with none, which hides that
+  // control altogether.
+  const [files, variations] = await Promise.all([getFilesForProduct(id), getVariationChoices(id)])
+  return NextResponse.json({ files, variations })
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

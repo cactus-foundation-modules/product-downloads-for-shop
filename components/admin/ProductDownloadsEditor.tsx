@@ -20,7 +20,7 @@ import {
 } from '@/modules/product-downloads-for-shop/lib/file-kinds'
 import { uploadDownload } from '@/modules/product-downloads-for-shop/lib/upload-file-client'
 import { PDL_CATEGORIES, guessCategory } from '@/modules/product-downloads-for-shop/lib/categories'
-import type { PdlFile } from '@/modules/product-downloads-for-shop/lib/types'
+import type { PdlFile, PdlVariationChoice } from '@/modules/product-downloads-for-shop/lib/types'
 
 const css = `
 .pdl-ed{display:grid;gap:1.25rem}
@@ -48,11 +48,32 @@ const css = `
   color:var(--color-text-secondary);font-size:.875rem}
 .pdl-ed-err{color:var(--color-danger);font-size:.8125rem;margin:0}
 .pdl-ed-help{color:var(--color-text-secondary);font-size:.8125rem;margin:0;line-height:1.5}
+.pdl-ed-item{display:grid;gap:.375rem}
+.pdl-ed-scope-btn{flex-shrink:0;white-space:nowrap}
+.pdl-ed-scope{display:grid;gap:.5rem;padding:.75rem;margin-left:1rem;border:1px solid var(--color-border);
+  border-radius:8px;background:var(--color-bg-subtle)}
+.pdl-ed-scope-filter{padding:.375rem .625rem;border:1px solid var(--color-border);border-radius:6px;
+  background:var(--color-bg);color:var(--color-text);font-size:.8125rem;font-family:inherit;max-width:20rem}
+.pdl-ed-scope-filter:focus{outline:2px solid var(--color-primary);outline-offset:-1px}
+.pdl-ed-scope-list{display:grid;gap:.25rem;max-height:16rem;overflow:auto}
+.pdl-ed-scope-opt{display:flex;gap:.5rem;align-items:center;font-size:.8125rem;color:var(--color-text);cursor:pointer}
 `
+
+/** What the row's button says about who a file is for. */
+function scopeLabel(count: number): string {
+  if (count === 0) return 'All variations'
+  return count === 1 ? '1 variation' : `${count} variations`
+}
 
 export function ProductDownloadsEditor({ productId }: { productId: string }) {
   const [askConfirm, confirmNode] = useAdminConfirm()
   const [files, setFiles] = useState<PdlFile[]>([])
+  // The listing's variations, for "which of them is this file for". Empty on a
+  // product without any, which keeps that control off the row entirely.
+  const [variations, setVariations] = useState<PdlVariationChoice[]>([])
+  // Whose variation list is open, and what the owner has typed to narrow it.
+  const [scopeOpen, setScopeOpen] = useState<string | null>(null)
+  const [scopeFilter, setScopeFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -76,8 +97,11 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
   const refresh = useCallback((): Promise<void> => {
     return fetch(base)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { files: PdlFile[] } | null) => {
-        if (data) remember(data.files)
+      .then((data: { files: PdlFile[]; variations?: PdlVariationChoice[] } | null) => {
+        if (data) {
+          remember(data.files)
+          setVariations(data.variations ?? [])
+        }
         setLoading(false)
       })
       .catch(() => setLoading(false))
@@ -155,6 +179,30 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
     }
   }
 
+  /** Save which variations a file is for. Empty is the whole listing. Shown
+   *  at once and put back if the server says no, like a category change. */
+  async function rescope(id: string, variantProductIds: string[]) {
+    const previous = files.find((f) => f.id === id)?.variantProductIds ?? []
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, variantProductIds } : f)))
+    setError(null)
+    const res = await fetch(`/api/m/product-downloads-for-shop/admin/files/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ variantProductIds }),
+    })
+    if (!res.ok) {
+      setError((await res.json().catch(() => ({}))).error ?? 'Could not save which variations that file is for')
+      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, variantProductIds: previous } : f)))
+    }
+  }
+
+  function toggleVariation(file: PdlFile, variationId: string) {
+    const next = file.variantProductIds.includes(variationId)
+      ? file.variantProductIds.filter((v) => v !== variationId)
+      : [...file.variantProductIds, variationId]
+    void rescope(file.id, next)
+  }
+
   async function remove(id: string) {
     // The file and its stored copy are deleted outright, not hidden - no undo.
     if (!(await askConfirm({ title: 'Delete this file?', message: 'Customers lose access straight away, and there is no undo.' }))) return
@@ -204,9 +252,17 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
           leaving it as whatever the supplier called it. PDFs, Office documents, text files, drawings, images and ZIPs,
           up to {PDL_MAX_UPLOAD_MB} MB each.
         </p>
+        {variations.length > 0 && (
+          <p className="pdl-ed-help">
+            This product has variations. A file is for all of them unless you say otherwise: press{' '}
+            <strong>All variations</strong> on its row and tick the ones it belongs to. A file for some variations
+            is emailed only to customers who bought one of those, and the product page says which it is for.
+          </p>
+        )}
         <p className="pdl-ed-help">
           Files marked <strong>Instructions</strong> are also attached to the customer&rsquo;s &ldquo;Order
-          completed&rdquo; email, so nobody has to come back to the website to work out which bit goes where.
+          completed&rdquo; and &ldquo;Order delivered&rdquo; emails, and to &ldquo;Part of an order delivered&rdquo; for
+          whatever was in that parcel, so nobody has to come back to the website to work out which bit goes where.
         </p>
 
         <div className="pdl-ed-head">
@@ -244,7 +300,8 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
         ) : (
           <div className="pdl-ed-list">
             {files.map((file, index) => (
-              <div key={file.id} className="pdl-ed-row">
+              <div key={file.id} className="pdl-ed-item">
+              <div className="pdl-ed-row">
                 <span className="pdl-ed-kind">{kindLabel(file.filename)}</span>
                 <input
                   className="pdl-ed-name"
@@ -265,6 +322,20 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
                     <option key={c.key} value={c.key}>{c.label}</option>
                   ))}
                 </select>
+                {variations.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm pdl-ed-scope-btn"
+                    aria-expanded={scopeOpen === file.id}
+                    aria-label={`Which variations ${file.name} is for: ${scopeLabel(file.variantProductIds.length)}`}
+                    onClick={() => {
+                      setScopeOpen((open) => (open === file.id ? null : file.id))
+                      setScopeFilter('')
+                    }}
+                  >
+                    {scopeLabel(file.variantProductIds.length)}
+                  </button>
+                )}
                 <span className="pdl-ed-meta" title={file.filename}>
                   {file.filename} · {formatSize(file.size)}
                 </span>
@@ -296,6 +367,44 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
                 >
                   Remove
                 </button>
+              </div>
+              {scopeOpen === file.id && variations.length > 0 && (
+                <div className="pdl-ed-scope">
+                  <label className="pdl-ed-scope-opt">
+                    <input
+                      type="checkbox"
+                      checked={file.variantProductIds.length === 0}
+                      disabled={file.variantProductIds.length === 0}
+                      onChange={() => void rescope(file.id, [])}
+                    />
+                    All variations of this product
+                  </label>
+                  {variations.length > 8 && (
+                    <input
+                      className="pdl-ed-scope-filter"
+                      type="search"
+                      placeholder="Find a variation"
+                      aria-label="Find a variation"
+                      value={scopeFilter}
+                      onChange={(e) => setScopeFilter(e.target.value)}
+                    />
+                  )}
+                  <div className="pdl-ed-scope-list">
+                    {variations
+                      .filter((v) => v.label.toLowerCase().includes(scopeFilter.trim().toLowerCase()))
+                      .map((v) => (
+                        <label key={v.id} className="pdl-ed-scope-opt">
+                          <input
+                            type="checkbox"
+                            checked={file.variantProductIds.includes(v.id)}
+                            onChange={() => toggleVariation(file, v.id)}
+                          />
+                          {v.label}
+                        </label>
+                      ))}
+                  </div>
+                </div>
+              )}
               </div>
             ))}
           </div>

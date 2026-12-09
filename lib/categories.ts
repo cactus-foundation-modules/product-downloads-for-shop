@@ -1,6 +1,6 @@
 // What kind of document a download is. A fixed list rather than free text, and
 // deliberately: one of these means something to the rest of the site. A file
-// marked "instructions" travels with the customer's order-completed email (see
+// marked "instructions" travels with the customer's completed and delivered emails (see
 // lib/order-email-attachments.ts), and a category that drives behaviour cannot be
 // a word an owner might spell three different ways across three products.
 //
@@ -21,7 +21,7 @@ export type PdlCategory = (typeof PDL_CATEGORIES)[number]['key']
 
 export const PDL_DEFAULT_CATEGORY: PdlCategory = 'general'
 
-/** The category that rides along with the order-completed email. */
+/** The category that rides along with the completed and delivered emails. */
 export const PDL_INSTRUCTIONS_CATEGORY: PdlCategory = 'instructions'
 
 const KEYS = new Set<string>(PDL_CATEGORIES.map((c) => c.key))
