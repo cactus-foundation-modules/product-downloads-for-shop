@@ -260,9 +260,9 @@ export function ProductDownloadsEditor({ productId }: { productId: string }) {
           </p>
         )}
         <p className="pdl-ed-help">
-          Files marked <strong>Instructions</strong> are also attached to the customer&rsquo;s &ldquo;Order
+          Files marked <strong>Instructions</strong> or <strong>Care &amp; maintenance</strong> are also attached to the customer&rsquo;s &ldquo;Order
           completed&rdquo; and &ldquo;Order delivered&rdquo; emails, and to &ldquo;Part of an order delivered&rdquo; for
-          whatever was in that parcel, so nobody has to come back to the website to work out which bit goes where.
+          whatever was in that parcel, so nobody has to come back to the website to work out which bit goes where, or how to clean it afterwards.
         </p>
 
         <div className="pdl-ed-head">

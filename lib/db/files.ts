@@ -102,19 +102,19 @@ export async function updateFile(
 }
 
 /**
- * The given category's files across a set of products, each product's in the
+ * The given categories' files across a set of products, each product's in the
  * order its owner arranged them. One query for the whole order rather than one
  * per line, because the order-completed email asks this for every product in a
  * basket. Carries the storage columns: the caller reads the bytes.
  */
-export async function getStoredFilesForProducts(productIds: string[], category: PdlCategory): Promise<PdlStoredFile[]> {
-  if (productIds.length === 0) return []
+export async function getStoredFilesForProducts(productIds: string[], categories: readonly PdlCategory[]): Promise<PdlStoredFile[]> {
+  if (productIds.length === 0 || categories.length === 0) return []
   return prisma.$queryRaw<PdlStoredFile[]>`
     SELECT "id", "product_id" AS "productId", "name", "filename",
            "mime_type" AS "mimeType", "size", "position", "category", "variant_product_ids" AS "variantProductIds", "url",
            "media_provider" AS "mediaProvider", "media_key" AS "mediaKey", "media_id" AS "mediaId"
     FROM "pdl_files"
-    WHERE "product_id" = ANY(${productIds}::text[]) AND "category" = ${category}
+    WHERE "product_id" = ANY(${productIds}::text[]) AND "category" = ANY(${[...categories]}::text[])
     ORDER BY "product_id", "position", "created_at"
   `
 }

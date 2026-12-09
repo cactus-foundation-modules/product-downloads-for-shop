@@ -5,15 +5,15 @@ import type { MediaProviderType } from '@prisma/client'
 import { getStoredFilesForProducts } from '@/modules/product-downloads-for-shop/lib/db/files'
 import { withFreshStorage } from '@/modules/product-downloads-for-shop/lib/db/heal'
 import { downloadFilename } from '@/modules/product-downloads-for-shop/lib/download-name'
-import { PDL_INSTRUCTIONS_CATEGORY } from '@/modules/product-downloads-for-shop/lib/categories'
+import { PDL_EMAILED_CATEGORIES } from '@/modules/product-downloads-for-shop/lib/categories'
 import type {
   OrderEmailAttachmentsContribution,
   OrderEmailAttachmentsRequest,
 } from '@/modules/shop/lib/order-email-attachments'
 
 // This module's answer to shop's `shop.order-email-attachments` point: every
-// download marked Instructions on a product the customer bought rides along
-// with the emails that land when the goods do - "Order completed", "Order
+// download marked Instructions or Care & maintenance on a product the customer
+// bought rides along with the emails that land when the goods do - "Order completed", "Order
 // delivered", and "Part of an order delivered". On that last one shop asks
 // only about the products in the parcel that arrived, so a customer gets the
 // instructions for what is on their floor, not for the wardrobe still on a van.
@@ -24,8 +24,10 @@ import type {
 //
 // Fills three merge values the owner can word their email around: hasInstructions
 // and its opposite number hasNoInstructions (the template engine has no "else"),
-// and instructionsList, the names of what is attached. Shop gives all three a
-// resting value, so an email with nothing to attach reads as it always did.
+// and instructionsList, the names of what is attached. The names predate the
+// care guides joining in and stay as they are: owners have worded their emails
+// around them, and "instructions" covers how to look after a thing as well as
+// how to build it. Shop gives all three a resting value, so an email with nothing to attach reads as it always did.
 
 /**
  * The most this will attach to one email, all files together. Mail providers
@@ -51,6 +53,11 @@ export function appliesToOrder(variantProductIds: readonly string[] | null | und
   return variantProductIds.some((id) => bought.has(id))
 }
 
+function categoryRank(category: string): number {
+  const rank = PDL_EMAILED_CATEGORIES.findIndex((c) => c === category)
+  return rank === -1 ? PDL_EMAILED_CATEGORIES.length : rank
+}
+
 export async function productDownloadsOrderEmailAttachments(
   request: OrderEmailAttachmentsRequest,
 ): Promise<OrderEmailAttachmentsContribution | null> {
@@ -60,8 +67,12 @@ export async function productDownloadsOrderEmailAttachments(
   // those was bought. The request carries each bought variation's own id as
   // well as its listing's, so "was it bought" is a plain lookup.
   const bought = new Set(request.productIds)
-  const files = (await getStoredFilesForProducts(request.productIds, PDL_INSTRUCTIONS_CATEGORY))
+  const files = (await getStoredFilesForProducts(request.productIds, PDL_EMAILED_CATEGORIES))
     .filter((f) => appliesToOrder(f.variantProductIds, bought))
+    // Instructions first, then care: the order they are needed in, and the one
+    // that survives if the size ceiling below has to leave something off.
+    // Stable, so each product's own arrangement holds within a category.
+    .sort((a, b) => categoryRank(a.category) - categoryRank(b.category))
   if (files.length === 0) return null
 
   const attachments: EmailAttachment[] = []

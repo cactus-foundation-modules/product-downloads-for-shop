@@ -1,8 +1,8 @@
 {
   "name": "product-downloads-for-shop",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "tablePrefix": "pdl_",
-  "description": "Downloadable files for shop products: attach manuals, spec sheets, care instructions or drawings to a product, name and sort each one into a category, and they appear as a Downloads tab on the product page. Files marked Instructions also travel with the customer's completed and delivered emails.",
+  "description": "Downloadable files for shop products: attach manuals, spec sheets, care instructions or drawings to a product, name and sort each one into a category, and they appear as a Downloads tab on the product page. Files marked Instructions or Care & maintenance also travel with the customer's completed and delivered emails.",
   "requiresCoreVersion": "0.5.1772",
   "requiresModules": [
     {
